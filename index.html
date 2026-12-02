@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>Target Tracker</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2722;
+      --muted: #78827c;
+      --line: #e8ebe6;
+      --surface: #fff;
+      --canvas: #f6f7f4;
+      --green: #2f6849;
+      --green-dark: #24543a;
+      --green-pale: #e9f2eb;
+      --lime: #d3ef8a;
+      --amber: #a76b27;
+      --red: #b94d42;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      color: var(--ink);
+      background: var(--canvas);
+    }
+
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+
+    .topbar {
+      height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 max(28px, calc((100vw - 1180px) / 2));
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 750; letter-spacing: -.3px; }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 11px;
+      color: #fff;
+      background: var(--green);
+    }
+    .brand-mark svg { width: 19px; height: 19px; }
+    .today { color: var(--muted); font-size: 13px; }
+
+    main { max-width: 1180px; margin: 0 auto; padding: 46px 28px 72px; }
+    .intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 30px; }
+    .eyebrow { margin: 0 0 10px; color: var(--green); font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(29px, 4vw, 39px); line-height: 1.12; letter-spacing: -1.6px; }
+    .subtitle { margin: 11px 0 0; color: var(--muted); font-size: 14px; }
+
+    .button-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 44px;
+      padding: 0 17px;
+      border: 0;
+      border-radius: 10px;
+      color: #fff;
+      background: var(--green);
+      font-size: 13px;
+      font-weight: 700;
+      transition: background .15s, transform .15s;
+      white-space: nowrap;
+    }
+    .button-primary:hover { background: var(--green-dark); transform: translateY(-1px); }
+    .button-primary svg { width: 16px; height: 16px; }
+
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 35px;
+    }
+    .stat {
+      padding: 21px 23px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+    }
+    .stat-label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .stat-dot { width: 8px; height: 8px; border-radius: 50%; background: #94aa92; }
+    .stat:nth-child(2) .stat-dot { background: #d2a35f; }
+    .stat:nth-child(3) .stat-dot { background: #83b98a; }
+    .stat-value { display: block; margin-top: 12px; font-size: 28px; font-weight: 750; letter-spacing: -1px; }
+    .stat-caption { margin: 3px 0 0; color: #929a95; font-size: 11px; }
+
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 15px; }
+    .section-heading h2 { margin: 0; font-size: 17px; letter-spacing: -.4px; }
+    .target-count { margin-left: 7px; color: #929a95; font-size: 12px; font-weight: 500; }
+    .filters { display: flex; align-items: center; gap: 5px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .filter {
+      min-height: 30px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 7px;
+      color: var(--muted);
+      background: transparent;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .filter:hover { color: var(--ink); }
+    .filter[aria-pressed="true"] { color: var(--green-dark); background: var(--green-pale); }
+
+    .target-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .target-card {
+      min-width: 0;
+      padding: 21px 22px 18px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface);
+      transition: box-shadow .15s, transform .15s;
+    }
+    .target-card:hover { transform: translateY(-2px); box-shadow: 0 8px 26px #24372b0b; }
+    .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .category {
+      display: inline-block;
+      max-width: 100%;
+      padding: 5px 9px;
+      overflow: hidden;
+      border-radius: 6px;
+      color: var(--green);
+      background: var(--green-pale);
+      font-size: 10px;
+      font-weight: 750;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      letter-spacing: .55px;
+      white-space: nowrap;
+    }
+    .card-actions { display: flex; gap: 4px; margin: -5px -7px 0 0; }
+    .icon-button {
+      width: 31px;
+      height: 31px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 7px;
+      color: #89928c;
+      background: transparent;
+    }
+    .icon-button:hover { color: var(--ink); background: #f3f5f2; }
+    .icon-button.delete:hover { color: var(--red); background: #fbefed; }
+    .icon-button svg { width: 16px; height: 16px; }
+    .target-title { margin: 14px 0 4px; overflow-wrap: anywhere; font-size: 17px; font-weight: 700; letter-spacing: -.45px; }
+    .due { display: flex; align-items: center; gap: 6px; min-height: 19px; color: var(--muted); font-size: 11px; }
+    .due svg { width: 13px; height: 13px; }
+    .due.overdue { color: var(--red); }
+    .due.soon { color: var(--amber); }
+    .progress-info { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 22px 0 9px; }
+    .progress-numbers { font-size: 12px; font-weight: 700; }
+    .progress-numbers span { color: #929a95; font-weight: 500; }
+    .progress-percent { color: var(--green); font-size: 12px; font-weight: 750; }
+    .progress-track { height: 7px; overflow: hidden; border-radius: 8px; background: #edf0ec; }
+    .progress-fill { height: 100%; border-radius: inherit; background: #75a982; transition: width .25s ease; }
+    .progress-fill.complete { background: var(--green); }
+    .card-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 15px; padding-top: 14px; border-top: 1px solid #f0f1ee; }
+    .completion-label { color: #78827c; font-size: 11px; font-weight: 600; }
+    .completion-label.complete { color: var(--green); }
+    .update-button { padding: 6px 10px; border: 1px solid #e4e9e3; border-radius: 7px; color: var(--green); background: #fff; font-size: 11px; font-weight: 700; }
+    .update-button:hover { border-color: #b7cfbb; background: #f7faf6; }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      padding: 54px 24px;
+      border: 1px dashed #d9dfd8;
+      border-radius: 13px;
+      text-align: center;
+      background: #fbfcfa;
+    }
+    .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; margin: 0 auto 15px; border-radius: 14px; color: var(--green); background: var(--green-pale); }
+    .empty-icon svg { width: 23px; height: 23px; }
+    .empty-state h3 { margin: 0; font-size: 15px; }
+    .empty-state p { margin: 7px 0 18px; color: var(--muted); font-size: 12px; }
+    .empty-state .button-primary { min-height: 38px; font-size: 12px; }
+    .error-banner { margin: 0 0 18px; padding: 12px 15px; border: 1px solid #efc8c3; border-radius: 9px; color: #873b33; background: #fff3f1; font-size: 13px; }
+
+    dialog {
+      width: min(460px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      padding: 0;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--ink);
+      background: #fff;
+      box-shadow: 0 24px 80px #17231b33;
+    }
+    dialog::backdrop { background: #17231b66; backdrop-filter: blur(2px); }
+    .dialog-content { padding: 25px; }
+    .dialog-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
+    .dialog-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.6px; }
+    .dialog-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .dialog-close { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; color: var(--muted); background: #f4f6f3; font-size: 18px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: #5e6861; font-size: 11px; font-weight: 700; }
+    .field input, .field select {
+      width: 100%;
+      min-height: 41px;
+      padding: 0 11px;
+      border: 1px solid #dfe4de;
+      border-radius: 8px;
+      outline: none;
+      color: var(--ink);
+      background: #fff;
+      font-size: 13px;
+    }
+    .field input:focus, .field select:focus { border-color: #79a987; box-shadow: 0 0 0 3px #79a98724; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 22px; }
+    .button-secondary { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; color: #59645d; background: #fff; font-size: 12px; font-weight: 650; }
+    .form-actions .button-primary { min-height: 40px; font-size: 12px; }
+    .delete-copy { color: #66716a; font-size: 13px; line-height: 1.6; }
+    .danger-button { color: white; background: #aa493f; }
+    .danger-button:hover { background: #8e3d35; }
+
+    @media (max-width: 680px) {
+      .topbar { height: 64px; padding: 0 18px; }
+      .today { font-size: 11px; }
+      main { padding: 32px 18px 52px; }
+      .intro { align-items: flex-start; margin-bottom: 24px; }
+      .intro .button-primary { width: 42px; min-width: 42px; padding: 0; font-size: 0; }
+      .overview { gap: 9px; margin-bottom: 28px; }
+      .stat { padding: 15px 13px; }
+      .stat-label { gap: 6px; font-size: 10px; }
+      .stat-value { margin-top: 10px; font-size: 23px; }
+      .stat-caption { font-size: 10px; }
+      .target-grid { grid-template-columns: 1fr; }
+      .section-heading { align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 390px) {
+      .overview { grid-template-columns: 1fr 1fr; }
+      .stat:last-child { grid-column: 1 / -1; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="m12 12 7-7m0 0h-4m4 0v4"/></svg>
+      </span>
+      <span>Target Tracker</span>
+    </div>
+    <time class="today" id="today"></time>
+  </header>
+
+  <main>
+    <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+    <section class="intro" aria-labelledby="pageTitle">
+      <div>
+        <p class="eyebrow">Your goals, in focus</p>
+        <h1 id="pageTitle">Make progress<br>that adds up.</h1>
+        <p class="subtitle">Keep your targets clear and your momentum going.</p>
+      </div>
+      <button class="button-primary" id="addTargetButton" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Add a target
+      </button>
+    </section>
+
+    <section class="overview" aria-label="Target overview">
+      <article class="stat">
+        <div class="stat-label"><span class="stat-dot"></span>Active targets</div>
+        <strong class="stat-value" id="activeCount">0</strong>
+        <p class="stat-caption">Targets still in progress</p>
+      </article>
+      <article class="stat">
+        <div class="stat-label"><span class="stat-dot"></span>Completed</div>
+        <strong class="stat-value" id="completedCount">0</strong>
+        <p class="stat-caption">Targets you've reached</p>
+      </article>
+      <article class="stat">
+        <div class="stat-label"><span class="stat-dot"></span>Overall progress</div>
+        <strong class="stat-value" id="overallProgress">0%</strong>
+        <p class="stat-caption">Across all your targets</p>
+      </article>
+    </section>
+
+    <section aria-labelledby="targetsHeading">
+      <div class="section-heading">
+        <h2 id="targetsHeading">Your targets <span class="target-count" id="targetCount"></span></h2>
+        <div class="filters" role="group" aria-label="Filter targets">
+          <button class="filter" type="button" data-filter="all" aria-pressed="true">All</button>
+          <button class="filter" type="button" data-filter="active" aria-pressed="false">In progress</button>
+          <button class="filter" type="button" data-filter="completed" aria-pressed="false">Completed</button>
+        </div>
+      </div>
+      <div class="target-grid" id="targetGrid" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <dialog id="targetDialog" aria-labelledby="dialogTitle">
+    <form class="dialog-content" id="targetForm">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="dialogTitle">Add a target</h2>
+          <p>Set a clear goal and track each step.</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+      </div>
+      <input type="hidden" id="targetId">
+      <div class="form-grid">
+        <div class="field full">
+          <label for="targetName">Target name</label>
+          <input id="targetName" name="name" maxlength="70" placeholder="e.g. Read more books" required>
+        </div>
+        <div class="field">
+          <label for="targetCategory">Category</label>
+          <input id="targetCategory" name="category" maxlength="30" placeholder="Personal" value="Personal">
+        </div>
+        <div class="field">
+          <label for="targetUnit">Unit</label>
+          <input id="targetUnit" name="unit" maxlength="16" placeholder="e.g. books, km">
+        </div>
+        <div class="field">
+          <label for="targetGoal">Target amount</label>
+          <input id="targetGoal" name="goal" type="number" min="1" max="1000000000" step="any" placeholder="12" required>
+        </div>
+        <div class="field">
+          <label for="targetProgress">Current progress</label>
+          <input id="targetProgress" name="progress" type="number" min="0" max="1000000000" step="any" placeholder="0" value="0" required>
+        </div>
+        <div class="field full">
+          <label for="targetDate">Target date <span style="font-weight:500;color:#929a95">(optional)</span></label>
+          <input id="targetDate" name="dueDate" type="date">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="button-secondary" type="button" data-close-dialog>Cancel</button>
+        <button class="button-primary" type="submit" id="saveTargetButton">Save target</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle">
+    <div class="dialog-content">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="deleteTitle">Delete this target?</h2>
+          <p>This action can't be undone.</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="delete-copy" id="deleteCopy"></p>
+      <div class="form-actions">
+        <button class="button-secondary" type="button" data-close-dialog>Keep target</button>
+        <button class="button-primary danger-button" type="button" id="confirmDelete">Delete target</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = "target-tracker.targets.v1";
+      const grid = document.getElementById("targetGrid");
+      const form = document.getElementById("targetForm");
+      const targetDialog = document.getElementById("targetDialog");
+      const deleteDialog = document.getElementById("deleteDialog");
+      const errorBanner = document.getElementById("errorBanner");
+      const dateFormatter = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+      let targets = [];
+      let activeFilter = "all";
+      let pendingDeleteId = null;
+
+      const icons = {
+        calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"/></svg>',
+        edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>',
+        trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6h17M9 6V4h6v2m3 0-.8 14H6.8L6 6m4 4v6m4-6v6"/></svg>'
+      };
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, character => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character]);
+      }
+
+      function showError(message) {
+        errorBanner.textContent = message;
+        errorBanner.hidden = false;
+      }
+
+      function clearError() {
+        errorBanner.textContent = "";
+        errorBanner.hidden = true;
+      }
+
+      function isValidTarget(value) {
+        return value && typeof value.id === "string" &&
+          typeof value.name === "string" && value.name.trim() &&
+          typeof value.category === "string" && typeof value.unit === "string" &&
+          Number.isFinite(value.goal) && value.goal > 0 &&
+          Number.isFinite(value.progress) && value.progress >= 0 &&
+          (value.dueDate === "" || (typeof value.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.dueDate)));
+      }
+
+      function loadTargets() {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (!saved) return [];
+          const parsed = JSON.parse(saved);
+          if (!Array.isArray(parsed) || !parsed.every(isValidTarget)) {
+            showError("Saved targets couldn't be read because the stored data is invalid. Add a new target or clear this browser's saved app data.");
+            return [];
+          }
+          return parsed;
+        } catch (error) {
+          showError("Your saved targets couldn't be loaded from this browser. You can still use the app, but changes may not persist.");
+          return [];
+        }
+      }
+
+      function persistTargets() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(targets));
+          clearError();
+        } catch (error) {
+          showError("Changes are visible for this session, but couldn't be saved to this browser. Check your storage settings.");
+        }
+      }
+
+      function dueDetails(target, complete) {
+        if (complete) return { text: "Target reached", className: "" };
+        if (!target.dueDate) return { text: "No target date", className: "" };
+        const [year, month, day] = target.dueDate.split("-").map(Number);
+        const due = new Date(year, month - 1, day);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const days = Math.round((due - today) / 86400000);
+        if (days < 0) return { text: "Overdue · " + dateFormatter.format(due), className: "overdue" };
+        if (days === 0) return { text: "Due today", className: "soon" };
+        if (days <= 7) return { text: "Due " + dateFormatter.format(due), className: "soon" };
+        return { text: "Due " + dateFormatter.format(due), className: "" };
+      }
+
+      function targetCard(target) {
+        const complete = target.progress >= target.goal;
+        const percentage = Math.min(100, Math.round((target.progress / target.goal) * 100));
+        const due = dueDetails(target, complete);
+        const id = escapeHtml(target.id);
+        const name = escapeHtml(target.name);
+        const category = escapeHtml(target.category || "Personal");
+        const unit = target.unit ? " " + escapeHtml(target.unit) : "";
+        const formattedProgress = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(target.progress);
+        const formattedGoal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(target.goal);
+        return `<article class="target-card">
+          <div class="card-top">
+            <span class="category">${category}</span>
+            <div class="card-actions">
+              <button class="icon-button" type="button" data-edit="${id}" aria-label="Edit ${name}" title="Edit target">${icons.edit}</button>
+              <button class="icon-button delete" type="button" data-delete="${id}" aria-label="Delete ${name}" title="Delete target">${icons.trash}</button>
+            </div>
+          </div>
+          <h3 class="target-title">${name}</h3>
+          <div class="due ${due.className}">${icons.calendar}<span>${due.text}</span></div>
+          <div class="progress-info">
+            <div class="progress-numbers">${formattedProgress}${unit} <span>of ${formattedGoal}${unit}</span></div>
+            <span class="progress-percent">${percentage}%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-label="${name} progress" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill${complete ? " complete" : ""}" style="width:${percentage}%"></div>
+          </div>
+          <div class="card-footer">
+            <span class="completion-label${complete ? " complete" : ""}">${complete ? "✓ Target reached" : "Keep it going"}</span>
+            <button class="update-button" type="button" data-edit="${id}">${complete ? "Edit target" : "Update progress"}</button>
+          </div>
+        </article>`;
+      }
+
+      function render() {
+        const completed = targets.filter(target => target.progress >= target.goal).length;
+        const active = targets.length - completed;
+        const totalProgress = targets.length
+          ? Math.round(targets.reduce((sum, target) => sum + Math.min(target.progress / target.goal, 1), 0) / targets.length * 100)
+          : 0;
+        document.getElementById("activeCount").textContent = active;
+        document.getElementById("completedCount").textContent = completed;
+        document.getElementById("overallProgress").textContent = totalProgress + "%";
+        document.getElementById("targetCount").textContent = targets.length ? "(" + targets.length + ")" : "";
+
+        const filtered = targets.filter(target => {
+          if (activeFilter === "active") return target.progress < target.goal;
+          if (activeFilter === "completed") return target.progress >= target.goal;
+          return true;
+        }).sort((a, b) => {
+          if (!a.dueDate) return b.dueDate ? 1 : a.name.localeCompare(b.name);
+          if (!b.dueDate) return -1;
+          return a.dueDate.localeCompare(b.dueDate);
+        });
+
+        if (filtered.length) {
+          grid.innerHTML = filtered.map(targetCard).join("");
+          return;
+        }
+        const noTargets = targets.length === 0;
+        const emptyTitle = noTargets ? "Start with one small target" : "Nothing to show here";
+        const emptyCopy = noTargets
+          ? "Add a target and see your progress take shape."
+          : activeFilter === "completed" ? "Targets you complete will show up here." : "All your targets are complete. Nice work!";
+        grid.innerHTML = `<div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="m12 12 7-7"/></svg></div>
+          <h3>${emptyTitle}</h3>
+          <p>${emptyCopy}</p>
+          ${noTargets ? '<button class="button-primary" type="button" data-add-empty>Add your first target</button>' : ""}
+        </div>`;
+      }
+
+      function openTargetDialog(target) {
+        clearError();
+        form.reset();
+        document.getElementById("targetId").value = target ? target.id : "";
+        document.getElementById("dialogTitle").textContent = target ? "Update your target" : "Add a target";
+        document.getElementById("saveTargetButton").textContent = target ? "Save changes" : "Save target";
+        document.getElementById("targetName").value = target ? target.name : "";
+        document.getElementById("targetCategory").value = target ? target.category : "Personal";
+        document.getElementById("targetUnit").value = target ? target.unit : "";
+        document.getElementById("targetGoal").value = target ? target.goal : "";
+        document.getElementById("targetProgress").value = target ? target.progress : "0";
+        document.getElementById("targetDate").value = target ? target.dueDate : "";
+        targetDialog.showModal();
+        document.getElementById("targetName").focus();
+      }
+
+      document.getElementById("today").textContent =
+        new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
+      targets = loadTargets();
+      render();
+
+      document.getElementById("addTargetButton").addEventListener("click", () => openTargetDialog(null));
+      document.querySelectorAll(".filter").forEach(button => {
+        button.addEventListener("click", () => {
+          activeFilter = button.dataset.filter;
+          document.querySelectorAll(".filter").forEach(filter => filter.setAttribute("aria-pressed", String(filter === button)));
+          render();
+        });
+      });
+
+      grid.addEventListener("click", event => {
+        const addButton = event.target.closest("[data-add-empty]");
+        if (addButton) {
+          openTargetDialog(null);
+          return;
+        }
+        const editButton = event.target.closest("[data-edit]");
+        if (editButton) {
+          const target = targets.find(item => item.id === editButton.dataset.edit);
+          if (target) openTargetDialog(target);
+          return;
+        }
+        const deleteButton = event.target.closest("[data-delete]");
+        if (deleteButton) {
+          const target = targets.find(item => item.id === deleteButton.dataset.delete);
+          if (!target) return;
+          pendingDeleteId = target.id;
+          document.getElementById("deleteCopy").textContent = "“" + target.name + "” and its progress will be permanently removed.";
+          deleteDialog.showModal();
+        }
+      });
+
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const goal = Number(document.getElementById("targetGoal").value);
+        const progress = Number(document.getElementById("targetProgress").value);
+        if (!Number.isFinite(goal) || goal <= 0 || !Number.isFinite(progress) || progress < 0) {
+          showError("Enter a target greater than zero and progress of zero or more.");
+          return;
+        }
+        const id = document.getElementById("targetId").value;
+        const target = {
+          id: id || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
+          name: document.getElementById("targetName").value.trim(),
+          category: document.getElementById("targetCategory").value.trim() || "Personal",
+          unit: document.getElementById("targetUnit").value.trim(),
+          goal,
+          progress,
+          dueDate: document.getElementById("targetDate").value
+        };
+        if (!target.name) {
+          document.getElementById("targetName").setCustomValidity("Enter a name for your target.");
+          document.getElementById("targetName").reportValidity();
+          document.getElementById("targetName").setCustomValidity("");
+          return;
+        }
+        const existingIndex = targets.findIndex(item => item.id === id);
+        if (existingIndex >= 0) targets[existingIndex] = target;
+        else targets.push(target);
+        persistTargets();
+        targetDialog.close();
+        render();
+      });
+
+      document.getElementById("confirmDelete").addEventListener("click", () => {
+        if (!pendingDeleteId) return;
+        targets = targets.filter(target => target.id !== pendingDeleteId);
+        pendingDeleteId = null;
+        persistTargets();
+        deleteDialog.close();
+        render();
+      });
+
+      document.querySelectorAll("[data-close-dialog]").forEach(button => {
+        button.addEventListener("click", () => button.closest("dialog").close());
+      });
+      [targetDialog, deleteDialog].forEach(dialog => {
+        dialog.addEventListener("click", event => {
+          if (event.target === dialog) dialog.close();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
