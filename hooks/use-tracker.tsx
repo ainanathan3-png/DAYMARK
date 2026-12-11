@@ -2,8 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { dateKey, newData, setProgress, updateSettings, validateData } from "@/lib/tracker";
-import type { Settings, TrackerData } from "@/types/tracker";
+import { addExpense as addExpenseToData, dateKey, newData, removeExpense as removeExpenseFromData, setProgress, updateSettings, validateData } from "@/lib/tracker";
+import { nextReminderAt, shouldSendReminder } from "@/lib/reminders";
+import type { ExpenseEntry, Settings, TrackerData } from "@/types/tracker";
 
 const STORAGE_KEY = "target-tracker-next-v1";
 
@@ -14,6 +15,8 @@ interface TrackerContextValue {
   storageError: string;
   toast: string;
   changeProgress: (delta: number | "reset") => void;
+  recordExpense: (expense: ExpenseEntry) => void;
+  removeExpense: (id: string) => void;
   saveSettings: (settings: Settings) => void;
   resetAll: () => void;
   importData: (value: unknown) => boolean;
@@ -68,13 +71,69 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener("change", applyTheme);
   }, [data.settings.theme]);
 
+  const notify = useCallback((message: string) => setToast(message), []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(""), 3000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const notify = useCallback((message: string) => setToast(message), []);
+  useEffect(() => {
+    if (!ready || !data.settings.notifications || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const reminderTime = data.settings.reminderTime || "18:00";
+    let timer: number | undefined;
+    let cancelled = false;
+
+    const schedule = () => {
+      const next = nextReminderAt(new Date(), reminderTime);
+      if (!next) return;
+      const delay = Math.min(next.getTime() - Date.now(), 2_147_000_000);
+      timer = window.setTimeout(async () => {
+        if (cancelled) return;
+        const todayKey = dateKey();
+        try {
+          const lastSentDate = localStorage.getItem("daymark.reminder.last-sent-date");
+          if (shouldSendReminder({
+            enabled: data.settings.notifications,
+            permission: Notification.permission,
+            visible: document.visibilityState === "visible",
+            today: todayKey,
+            lastSentDate,
+          })) {
+            const registration = "serviceWorker" in navigator
+              ? await navigator.serviceWorker.getRegistration()
+              : undefined;
+            if (cancelled) return;
+            if (registration) {
+              await registration.showNotification("A little progress adds up", {
+                body: "Take a moment to check in with today's goal.",
+                icon: "/icons/icon-192.png",
+                tag: "daymark-daily-reminder",
+              });
+            } else {
+              new Notification("A little progress adds up", {
+                body: "Take a moment to check in with today's goal.",
+                icon: "/icons/icon-192.png",
+                tag: "daymark-daily-reminder",
+              });
+            }
+            localStorage.setItem("daymark.reminder.last-sent-date", todayKey);
+          }
+        } catch {
+          notify("Daymark couldn't show the reminder. Check your browser's notification settings.");
+        }
+        if (!cancelled) schedule();
+      }, Math.max(0, delay));
+    };
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [ready, data.settings.notifications, data.settings.reminderTime, today, notify]);
+
   const changeProgress = useCallback((delta: number | "reset") => {
     const now = dateKey();
     setToday(now);
@@ -83,6 +142,16 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       return setProgress(previous, now, delta === "reset" ? 0 : Math.min(1_000_000, Math.max(0, current + delta)));
     });
     notify(delta === "reset" ? "Today's progress has been reset." : delta > 0 ? "Progress added. Nice work!" : "Progress updated.");
+  }, [notify]);
+
+  const recordExpense = useCallback((expense: ExpenseEntry) => {
+    setData(previous => addExpenseToData(previous, expense));
+    notify("Expense added.");
+  }, [notify]);
+
+  const removeExpense = useCallback((id: string) => {
+    setData(previous => removeExpenseFromData(previous, id));
+    notify("Expense removed.");
   }, [notify]);
 
   const saveSettings = useCallback((settings: Settings) => {
@@ -110,8 +179,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const context = useMemo(() => ({
-    data, today, ready, storageError, toast, changeProgress, saveSettings, resetAll, importData, notify,
-  }), [data, today, ready, storageError, toast, changeProgress, saveSettings, resetAll, importData, notify]);
+    data, today, ready, storageError, toast, changeProgress, recordExpense, removeExpense, saveSettings, resetAll, importData, notify,
+  }), [data, today, ready, storageError, toast, changeProgress, recordExpense, removeExpense, saveSettings, resetAll, importData, notify]);
   return <TrackerContext.Provider value={context}>{children}</TrackerContext.Provider>;
 }
 

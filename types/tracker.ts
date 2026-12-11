@@ -1,5 +1,6 @@
 export type Theme = "light" | "dark" | "system";
 export type Period = "day" | "week" | "month";
+export type Currency = "USD" | "CAD" | "AUD" | "GBP" | "EUR";
 
 export interface Settings {
   name: string;
@@ -8,6 +9,8 @@ export interface Settings {
   monthlyTarget: number;
   theme: Theme;
   notifications: boolean;
+  reminderTime: string;
+  currency: Currency;
 }
 
 export interface DayEntry {
@@ -21,6 +24,14 @@ export interface TrackerData {
   entries: Record<string, DayEntry>;
   weeklyTargets: Record<string, number>;
   monthlyTargets: Record<string, number>;
+  expenses?: ExpenseEntry[];
+}
+
+export interface ExpenseEntry {
+  id: string;
+  date: string;
+  amountCents: number;
+  note: string;
 }
 
 export interface PeriodRecord {

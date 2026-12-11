@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { currentProgress, newData, periodRecords, setProgress, streaks, suggestions, updateSettings, validateData, weekKey } from "../lib/tracker.ts";
+import { addExpense, currentProgress, formatCurrency, monthlyExpenses, newData, periodRecords, removeExpense, setProgress, streaks, suggestions, updateSettings, validateData, weekKey } from "../lib/tracker.ts";
 
 test("daily entries aggregate into Monday-based weeks and calendar months", () => {
   let data = newData();
@@ -48,4 +48,42 @@ test("backup validation rejects malformed dates and missing target snapshots", (
   assert.equal(validateData({ ...data, entries: { "2026-02-30": { completed: 3, target: 5 } } }), false);
   assert.equal(validateData({ ...data, weeklyTargets: {} }), false);
   assert.equal(validateData({ ...data, settings: { ...data.settings, dailyTarget: 0 } }), false);
+  assert.equal(validateData({ ...data, settings: { ...data.settings, reminderTime: "25:90" } }), false);
+  const { reminderTime: _legacyReminderTime, ...legacySettings } = data.settings;
+  assert.equal(validateData({ ...data, settings: legacySettings }), true);
+});
+
+test("reminder settings persist without rewriting existing progress", () => {
+  const data = setProgress(newData(), "2026-03-02", 3);
+  const updated = updateSettings(data, {
+    ...data.settings,
+    notifications: true,
+    reminderTime: "20:45",
+  }, "2026-03-02");
+  assert.equal(updated.settings.notifications, true);
+  assert.equal(updated.settings.reminderTime, "20:45");
+  assert.equal(updated.entries["2026-03-02"].completed, 3);
+});
+
+test("expenses are grouped by calendar month, sorted newest-first, and removable", () => {
+  let data = newData();
+  data = addExpense(data, { id: "a", date: "2026-02-28", amountCents: 1250, note: "Coffee" });
+  data = addExpense(data, { id: "b", date: "2026-03-01", amountCents: 5000, note: "Books" });
+  data = addExpense(data, { id: "c", date: "2026-03-03", amountCents: 250, note: "" });
+  assert.deepEqual(monthlyExpenses(data, "2026-03").map(expense => expense.id), ["c", "b"]);
+  assert.deepEqual(monthlyExpenses(data, "2026-02").map(expense => expense.id), ["a"]);
+  assert.deepEqual(monthlyExpenses(removeExpense(data, "b"), "2026-03").map(expense => expense.id), ["c"]);
+  assert.ok(formatCurrency(1250, "USD").includes("$"));
+  assert.ok(formatCurrency(1250, "EUR").includes("€"));
+});
+
+test("expense backup data is validated and older backups remain accepted", () => {
+  const data = addExpense(newData(), { id: "expense-1", date: "2026-03-03", amountCents: 1234, note: "Lunch" });
+  assert.equal(validateData(data), true);
+  assert.equal(validateData({ ...data, expenses: [{ ...data.expenses?.[0], amountCents: 0 }] }), false);
+  assert.equal(validateData({ ...data, expenses: [{ ...data.expenses?.[0], date: "2026-02-30" }] }), false);
+  assert.equal(validateData({ ...data, expenses: [{ ...data.expenses?.[0], note: "x".repeat(81) }] }), false);
+  const { expenses: _expenses, ...oldData } = data;
+  const { currency: _currency, ...oldSettings } = oldData.settings;
+  assert.equal(validateData({ ...oldData, settings: oldSettings }), true);
 });

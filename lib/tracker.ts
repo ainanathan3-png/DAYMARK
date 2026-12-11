@@ -1,4 +1,4 @@
-import type { Period, PeriodRecord, Settings, Suggestion, TrackerData } from "../types/tracker.ts";
+import type { Currency, ExpenseEntry, Period, PeriodRecord, Settings, Suggestion, TrackerData } from "../types/tracker.ts";
 
 export const DEFAULT_SETTINGS: Settings = {
   name: "",
@@ -7,10 +7,30 @@ export const DEFAULT_SETTINGS: Settings = {
   monthlyTarget: 100,
   theme: "system",
   notifications: false,
+  reminderTime: "18:00",
+  currency: "USD",
 };
 
 export function newData(): TrackerData {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, entries: {}, weeklyTargets: {}, monthlyTargets: {} };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, entries: {}, weeklyTargets: {}, monthlyTargets: {}, expenses: [] };
+}
+
+export function addExpense(data: TrackerData, expense: ExpenseEntry): TrackerData {
+  return { ...data, expenses: [...(data.expenses ?? []), expense] };
+}
+
+export function removeExpense(data: TrackerData, id: string): TrackerData {
+  return { ...data, expenses: (data.expenses ?? []).filter(expense => expense.id !== id) };
+}
+
+export function monthlyExpenses(data: TrackerData, month: string): ExpenseEntry[] {
+  return [...(data.expenses ?? [])]
+    .filter(expense => monthKey(expense.date) === month)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
+export function formatCurrency(amountCents: number, currency: Currency = "USD"): string {
+  return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amountCents / 100);
 }
 
 export function dateKey(date = new Date()): string {
@@ -153,11 +173,20 @@ export function validateData(value: unknown): value is TrackerData {
   const monthlyTargets = value.monthlyTargets;
   if (typeof s.name !== "string" || s.name.length > 50 || !validTarget(s.dailyTarget) ||
       !validTarget(s.weeklyTarget) || !validTarget(s.monthlyTarget) ||
-      !["light", "dark", "system"].includes(String(s.theme)) || typeof s.notifications !== "boolean") return false;
+      !["light", "dark", "system"].includes(String(s.theme)) || typeof s.notifications !== "boolean" ||
+      (s.reminderTime !== undefined && (typeof s.reminderTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s.reminderTime))) ||
+      (s.currency !== undefined && !["USD", "CAD", "AUD", "GBP", "EUR"].includes(String(s.currency)))) return false;
   return Object.entries(value.entries).every(([key, entry]) =>
     validDate(key) && object(entry) && validTarget(entry.target) &&
     typeof entry.completed === "number" && Number.isSafeInteger(entry.completed) && entry.completed >= 0 && entry.completed <= 1000000
   ) && Object.entries(weeklyTargets).every(([key, target]) => validDate(key) && weekKey(key) === key && validTarget(target)) &&
     Object.entries(monthlyTargets).every(([key, target]) => validDate(key, true) && validTarget(target)) &&
-    Object.keys(value.entries).every(key => weekKey(key) in weeklyTargets && monthKey(key) in monthlyTargets);
+    Object.keys(value.entries).every(key => weekKey(key) in weeklyTargets && monthKey(key) in monthlyTargets) &&
+    (value.expenses === undefined || (Array.isArray(value.expenses) && value.expenses.length <= 10000 && value.expenses.every(expense =>
+      object(expense) && typeof expense.id === "string" && expense.id.trim().length > 0 && expense.id.length <= 100 &&
+      typeof expense.date === "string" && validDate(expense.date) &&
+      typeof expense.amountCents === "number" && Number.isSafeInteger(expense.amountCents) &&
+      expense.amountCents > 0 && expense.amountCents <= 100_000_000 &&
+      typeof expense.note === "string" && expense.note.length <= 80
+    )));
 }
