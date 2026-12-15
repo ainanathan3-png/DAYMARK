@@ -1,49 +1,51 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { addExpense, currentProgress, formatCurrency, monthlyExpenses, newData, periodRecords, removeExpense, setProgress, streaks, suggestions, updateSettings, validateData, weekKey } from "../lib/tracker.ts";
+import { addExpense, saveExpense, currentProgress, formatCurrency, monthlyExpenses, newData, periodRecords, removeExpense, streaks, validateData, weekKey } from "../lib/tracker.ts";
+import type { Task } from "../types/tracker.ts";
 
-test("daily entries aggregate into Monday-based weeks and calendar months", () => {
-  let data = newData();
-  data = setProgress(data, "2026-03-01", 3);
-  data = setProgress(data, "2026-03-02", 4);
-  data = setProgress(data, "2026-03-08", 2);
-  data = setProgress(data, "2026-03-09", 8);
-  assert.equal(weekKey("2026-03-01"), "2026-02-23");
-  assert.deepEqual(currentProgress(data, "2026-03-08"), { daily: 2, weekly: 6, monthly: 9 });
-  assert.equal(periodRecords(data, "week").find(record => record.key === "2026-03-02")?.completed, 6);
-  assert.equal(periodRecords(data, "month")[0].completed, 17);
+const task = (date: string, status: Task["status"] = "done", period: Task["period"] = "day"): Task => ({ id: `${period}-${date}-${status}`, period, date, title: "t", note: "", status, createdAt: "" });
+
+/** Data as the old manual counter saved it. */
+function counted(entries: Record<string, number>) {
+  const data = newData();
+  for (const [date, completed] of Object.entries(entries)) {
+    data.entries[date] = { completed, target: 5 };
+    data.weeklyTargets[weekKey(date)] = 25;
+    data.monthlyTargets[date.slice(0, 7)] = 100;
+  }
+  return data;
+}
+
+test("progress is completed out of listed targets for the day, week and month", () => {
+  const data = newData();
+  data.tasks = [task("2026-03-02"), task("2026-03-02", "todo"), task("2026-03-03"), task("2026-03-02", "doing", "week"), task("2026-03-09")];
+  const { daily, weekly, monthly } = currentProgress(data, "2026-03-02");
+  assert.deepEqual([daily.completed, daily.target, daily.percentage], [1, 2, 50]);
+  assert.deepEqual([weekly.completed, weekly.target], [0, 1]);
+  // Targets on 3 and 9 March are still in the future on the 2nd, so they don't count yet.
+  assert.deepEqual([monthly.completed, monthly.target], [1, 3]);
+  assert.deepEqual(currentProgress(data, "2026-03-03").monthly.target, 4);
+  assert.equal(periodRecords(data, "day", "2026-03-02").length, 1);
 });
 
-test("settings changes update current targets without rewriting old history", () => {
-  let data = setProgress(newData(), "2026-02-28", 2);
-  data = setProgress(data, "2026-03-02", 3);
-  data = updateSettings(data, { ...data.settings, dailyTarget: 8, weeklyTarget: 30, monthlyTarget: 120 }, "2026-03-02");
-  assert.equal(data.entries["2026-02-28"].target, 5);
-  assert.equal(data.entries["2026-03-02"].target, 8);
-  assert.equal(data.weeklyTargets["2026-02-23"], 25);
-  assert.equal(data.weeklyTargets["2026-03-02"], 30);
-  assert.equal(data.monthlyTargets["2026-02"], 100);
+test("old counter numbers show only for past periods with nothing listed", () => {
+  const data = counted({ "2026-02-27": 4, "2026-03-02": 3, "2026-03-03": 2 });
+  data.tasks = [task("2026-03-03")];
+  assert.deepEqual(periodRecords(data, "day", "2026-03-09").map(record => [record.key, record.completed, record.target]),
+    [["2026-03-03", 1, 1], ["2026-03-02", 3, 5], ["2026-02-27", 4, 5]]);
+  assert.deepEqual(periodRecords(data, "week", "2026-03-09").map(record => [record.completed, record.target]), [[5, 25], [4, 25]]);
+  assert.equal(currentProgress(data, "2026-03-02").daily.target, 0);
 });
 
-test("streak allows an unfinished today but breaks after a missed day", () => {
-  let data = newData();
-  data = setProgress(data, "2026-03-01", 5);
-  data = setProgress(data, "2026-03-02", 5);
-  data = setProgress(data, "2026-03-03", 2);
+test("streaks need every listed target done and survive an unfinished current day", () => {
+  const data = counted({ "2026-03-01": 5 });
+  data.tasks = [task("2026-03-02"), task("2026-03-03", "todo")];
   assert.deepEqual(streaks(data, "2026-03-03"), { current: 2, longest: 2 });
   assert.deepEqual(streaks(data, "2026-03-04"), { current: 0, longest: 2 });
 });
 
-test("suggestions identify incompatible and aggressive targets", () => {
-  const defaults = newData().settings;
-  assert.equal(suggestions(defaults)[0].severity, "good");
-  assert.ok(suggestions({ ...defaults, dailyTarget: 100, weeklyTarget: 20 }).some(item => item.severity === "critical"));
-  assert.ok(suggestions({ ...defaults, dailyTarget: 5, weeklyTarget: 50, monthlyTarget: 300 }).some(item => item.title === "An ambitious week"));
-  assert.ok(suggestions({ ...defaults, dailyTarget: 50, weeklyTarget: 100, monthlyTarget: 120 }).some(item => item.title === "A small monthly target"));
-});
-
 test("backup validation rejects malformed dates and missing target snapshots", () => {
-  const data = setProgress(newData(), "2026-03-02", 3);
+  const data = counted({ "2026-03-02": 3 });
   assert.equal(validateData(data), true);
   assert.equal(validateData({ ...data, entries: { "2026-02-30": { completed: 3, target: 5 } } }), false);
   assert.equal(validateData({ ...data, weeklyTargets: {} }), false);
@@ -51,18 +53,6 @@ test("backup validation rejects malformed dates and missing target snapshots", (
   assert.equal(validateData({ ...data, settings: { ...data.settings, reminderTime: "25:90" } }), false);
   const { reminderTime: _legacyReminderTime, ...legacySettings } = data.settings;
   assert.equal(validateData({ ...data, settings: legacySettings }), true);
-});
-
-test("reminder settings persist without rewriting existing progress", () => {
-  const data = setProgress(newData(), "2026-03-02", 3);
-  const updated = updateSettings(data, {
-    ...data.settings,
-    notifications: true,
-    reminderTime: "20:45",
-  }, "2026-03-02");
-  assert.equal(updated.settings.notifications, true);
-  assert.equal(updated.settings.reminderTime, "20:45");
-  assert.equal(updated.entries["2026-03-02"].completed, 3);
 });
 
 test("expenses are grouped by calendar month, sorted newest-first, and removable", () => {
@@ -86,4 +76,15 @@ test("expense backup data is validated and older backups remain accepted", () =>
   const { expenses: _expenses, ...oldData } = data;
   const { currency: _currency, ...oldSettings } = oldData.settings;
   assert.equal(validateData({ ...oldData, settings: oldSettings }), true);
+});
+
+test("saved data accepts the new optional fields and rejects malformed ones", () => {
+  const data = saveExpense(newData(), { id: "e", date: "2026-03-02", amountCents: 500, note: "", category: "food" });
+  data.settings.currency = "NGN";
+  data.tasks = [{ id: "t", period: "week", date: "2026-03-02", title: "Plan", note: "", status: "todo", createdAt: "" }];
+  assert.equal(validateData(data), true);
+  assert.equal(validateData({ ...data, tasks: [{ ...data.tasks[0], date: "2026-03-03" }] }), false);
+  assert.equal(validateData({ ...data, expenses: [{ ...data.expenses![0], category: "toString" }] }), false);
+  const { tasks: _tasks, ...older } = data;
+  assert.equal(validateData(older), true);
 });

@@ -35,7 +35,7 @@ test("service worker caches all pages and serves pages and assets offline", asyn
   let work: Promise<unknown> | undefined;
   handlers.install({ waitUntil(promise: Promise<unknown>) { work = promise; } });
   await work;
-  for (const url of ["/", "/history", "/statistics", "/settings", "/_next/static/settings.js", "/icons/icon-192.png"]) {
+  for (const url of ["/", "/daily", "/weekly", "/expenses", "/history", "/statistics", "/settings", "/_next/static/settings.js", "/icons/icon-192.png"]) {
     assert.ok(stored.has(url), `${url} should be cached during installation`);
   }
 
@@ -44,6 +44,7 @@ test("service worker caches all pages and serves pages and assets offline", asyn
     handlers.fetch({
       request: { method: "GET", mode, url: `${origin}${url}` },
       respondWith(promise: Promise<Response>) { promise.then(resolve, reject); },
+      waitUntil() {},
     });
   });
   const history = await offlineFetch("/history?source=installed", "navigate");

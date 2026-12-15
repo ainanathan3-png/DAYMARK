@@ -64,10 +64,10 @@ export function InstallApp() {
   if (!context) throw new Error("InstallApp must be used within InstallProvider");
   const { prompt, installed, message, install } = context;
   return <section className="card settings-card">
-    <div className="settings-heading"><div className="period-icon purple"><Download size={19} /></div><div><h2>Install Daymark</h2><p>Keep your tracker close on your phone or computer.</p></div></div>
+    <div className="settings-heading"><div className="badge-icon purple"><Download size={19} /></div><div><h2>Install Daymark</h2><p>Keep your tracker close on your phone or computer.</p></div></div>
     <div className="install-content">
       {installed ? <p>Daymark is running as an installed app.</p> : <>
-        {prompt && <button className="button install-button" onClick={install}><Download size={15} /> Install app</button>}
+        {prompt && <button className="button primary" onClick={install}><Download size={15} /> Install app</button>}
         <p>On iPhone or iPad, open in Safari, tap Share, then Add to Home Screen. On Android or desktop, use your browser&apos;s Install app or Add to Home screen menu.</p>
         <p>Your data stays on this device. Some browsers keep installed-app data separate from browser data; export a backup before switching.</p>
       </>}

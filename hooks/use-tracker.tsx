@@ -1,26 +1,29 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { addExpense as addExpenseToData, dateKey, newData, removeExpense as removeExpenseFromData, setProgress, updateSettings, validateData } from "@/lib/tracker";
-import { nextReminderAt, shouldSendReminder } from "@/lib/reminders";
-import type { ExpenseEntry, Settings, TrackerData } from "@/types/tracker";
-
-const STORAGE_KEY = "target-tracker-next-v1";
+import { dateKey, newData, parseSaved, STORAGE_KEY, validateData } from "@/lib/tracker";
+import type { Settings, TrackerData } from "@/types/tracker";
 
 interface TrackerContextValue {
   data: TrackerData;
   today: string;
   ready: boolean;
   storageError: string;
-  toast: string;
-  changeProgress: (delta: number | "reset") => void;
-  recordExpense: (expense: ExpenseEntry) => void;
-  removeExpense: (id: string) => void;
+  toast: Toast | null;
+  dismissToast: () => void;
+  update: (recipe: (data: TrackerData) => TrackerData, message?: string, undo?: (data: TrackerData) => TrackerData) => void;
   saveSettings: (settings: Settings) => void;
   resetAll: () => void;
   importData: (value: unknown) => boolean;
-  notify: (message: string) => void;
+  notify: Notify;
+}
+
+type Notify = (message: string, action?: Toast["action"]) => void;
+
+export interface Toast {
+  message: string;
+  action?: { label: string; run: () => void };
 }
 
 const TrackerContext = createContext<TrackerContextValue | null>(null);
@@ -31,15 +34,17 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState("");
   const [storageBlocked, setStorageBlocked] = useState(false);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<Toast | null>(null);
+  // Data received from another tab is already stored; writing it back could overwrite a newer change there.
+  const fromOtherTab = useRef<TrackerData | null>(null);
 
   useEffect(() => {
     setToday(dateKey());
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (!validateData(parsed)) throw new Error("Invalid saved data");
+        const parsed = parseSaved(saved);
+        if (!parsed) throw new Error("Invalid saved data");
         setData(parsed);
       }
     } catch {
@@ -47,12 +52,28 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       setStorageError("We couldn't read your saved data. Import a valid backup or reset all data to continue saving.");
     }
     setReady(true);
+    // Asks the browser not to evict local data under storage pressure.
+    void navigator.storage?.persist?.();
     const timer = window.setInterval(() => setToday(dateKey()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    if (!ready || storageBlocked) return;
+    function onStorage(event: StorageEvent) {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      const parsed = parseSaved(event.newValue);
+      if (!parsed) return;
+      fromOtherTab.current = parsed;
+      setData(parsed);
+      setStorageBlocked(false);
+      setStorageError("");
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || storageBlocked || data === fromOtherTab.current) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       setStorageError("");
@@ -62,6 +83,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   }, [data, ready, storageBlocked]);
 
   useEffect(() => {
+    // Before saved data loads, the pre-paint script's choice must stay in place.
+    if (!ready) return;
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
       document.documentElement.classList.toggle("dark", data.settings.theme === "dark" || (data.settings.theme === "system" && query.matches));
@@ -69,95 +92,24 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     applyTheme();
     query.addEventListener("change", applyTheme);
     return () => query.removeEventListener("change", applyTheme);
-  }, [data.settings.theme]);
+  }, [ready, data.settings.theme]);
 
-  const notify = useCallback((message: string) => setToast(message), []);
+  const notify = useCallback<Notify>((message, action) => setToast({ message, action }), []);
+  const dismissToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 3000);
+    const timer = window.setTimeout(() => setToast(null), toast.action ? 5000 : 3000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  useEffect(() => {
-    if (!ready || !data.settings.notifications || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-    const reminderTime = data.settings.reminderTime || "18:00";
-    let timer: number | undefined;
-    let cancelled = false;
-
-    const schedule = () => {
-      const next = nextReminderAt(new Date(), reminderTime);
-      if (!next) return;
-      const delay = Math.min(next.getTime() - Date.now(), 2_147_000_000);
-      timer = window.setTimeout(async () => {
-        if (cancelled) return;
-        const todayKey = dateKey();
-        try {
-          const lastSentDate = localStorage.getItem("daymark.reminder.last-sent-date");
-          if (shouldSendReminder({
-            enabled: data.settings.notifications,
-            permission: Notification.permission,
-            visible: document.visibilityState === "visible",
-            today: todayKey,
-            lastSentDate,
-          })) {
-            const registration = "serviceWorker" in navigator
-              ? await navigator.serviceWorker.getRegistration()
-              : undefined;
-            if (cancelled) return;
-            if (registration) {
-              await registration.showNotification("A little progress adds up", {
-                body: "Take a moment to check in with today's goal.",
-                icon: "/icons/icon-192.png",
-                tag: "daymark-daily-reminder",
-              });
-            } else {
-              new Notification("A little progress adds up", {
-                body: "Take a moment to check in with today's goal.",
-                icon: "/icons/icon-192.png",
-                tag: "daymark-daily-reminder",
-              });
-            }
-            localStorage.setItem("daymark.reminder.last-sent-date", todayKey);
-          }
-        } catch {
-          notify("Daymark couldn't show the reminder. Check your browser's notification settings.");
-        }
-        if (!cancelled) schedule();
-      }, Math.max(0, delay));
-    };
-
-    schedule();
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [ready, data.settings.notifications, data.settings.reminderTime, today, notify]);
-
-  const changeProgress = useCallback((delta: number | "reset") => {
-    const now = dateKey();
-    setToday(now);
-    setData(previous => {
-      const current = previous.entries[now]?.completed ?? 0;
-      return setProgress(previous, now, delta === "reset" ? 0 : Math.min(1_000_000, Math.max(0, current + delta)));
-    });
-    notify(delta === "reset" ? "Today's progress has been reset." : delta > 0 ? "Progress added. Nice work!" : "Progress updated.");
-  }, [notify]);
-
-  const recordExpense = useCallback((expense: ExpenseEntry) => {
-    setData(previous => addExpenseToData(previous, expense));
-    notify("Expense added.");
-  }, [notify]);
-
-  const removeExpense = useCallback((id: string) => {
-    setData(previous => removeExpenseFromData(previous, id));
-    notify("Expense removed.");
+  const update = useCallback<TrackerContextValue["update"]>((recipe, message, undo) => {
+    setData(recipe);
+    if (message) notify(message, undo && { label: "Undo", run: () => setData(undo) });
   }, [notify]);
 
   const saveSettings = useCallback((settings: Settings) => {
-    const now = dateKey();
-    setToday(now);
-    setData(previous => updateSettings(previous, settings, now));
+    setData(previous => ({ ...previous, settings }));
     notify("Settings saved automatically.");
   }, [notify]);
 
@@ -179,8 +131,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const context = useMemo(() => ({
-    data, today, ready, storageError, toast, changeProgress, recordExpense, removeExpense, saveSettings, resetAll, importData, notify,
-  }), [data, today, ready, storageError, toast, changeProgress, recordExpense, removeExpense, saveSettings, resetAll, importData, notify]);
+    data, today, ready, storageError, toast, dismissToast, update, saveSettings, resetAll, importData, notify,
+  }), [data, today, ready, storageError, toast, dismissToast, update, saveSettings, resetAll, importData, notify]);
   return <TrackerContext.Provider value={context}>{children}</TrackerContext.Provider>;
 }
 
