@@ -1,6 +1,27 @@
 export type Theme = "light" | "dark" | "system";
 export type Period = "day" | "week" | "month";
-export type Currency = "USD" | "CAD" | "AUD" | "GBP" | "EUR";
+export type Currency = "USD" | "EUR" | "GBP" | "NGN" | "CAD" | "AUD" | "NZD" | "JPY" | "CNY" | "INR" | "CHF" | "ZAR" | "KES" | "GHS" | "BRL";
+export type Category = "food" | "transport" | "bills" | "shopping" | "health" | "fun" | "other";
+export type TaskPeriod = "day" | "week";
+export type TaskStatus = "todo" | "doing" | "done";
+export type ReminderSlot = "morning" | "weekly" | "expenses";
+
+export interface SlotSetting {
+  enabled: boolean;
+  time: string;
+}
+
+export interface Task {
+  id: string;
+  period: TaskPeriod;
+  /** The day, or the Monday of the week. */
+  date: string;
+  title: string;
+  note: string;
+  status: TaskStatus;
+  remindAt?: string;
+  createdAt: string;
+}
 
 export interface Settings {
   name: string;
@@ -11,6 +32,8 @@ export interface Settings {
   notifications: boolean;
   reminderTime: string;
   currency: Currency;
+  monthlyBudgetCents?: number;
+  slots?: Record<ReminderSlot, SlotSetting>;
 }
 
 export interface DayEntry {
@@ -25,6 +48,7 @@ export interface TrackerData {
   weeklyTargets: Record<string, number>;
   monthlyTargets: Record<string, number>;
   expenses?: ExpenseEntry[];
+  tasks?: Task[];
 }
 
 export interface ExpenseEntry {
@@ -32,6 +56,7 @@ export interface ExpenseEntry {
   date: string;
   amountCents: number;
   note: string;
+  category?: Category;
 }
 
 export interface PeriodRecord {
@@ -39,10 +64,4 @@ export interface PeriodRecord {
   target: number;
   completed: number;
   percentage: number;
-}
-
-export interface Suggestion {
-  severity: "good" | "warning" | "critical";
-  title: string;
-  message: string;
 }
